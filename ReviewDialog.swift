@@ -170,7 +170,6 @@ struct ReviewWindowView: View {
 
             HStack(spacing: 8) {
                 Image(systemName: "folder")
-                    .font(.caption)
                     .foregroundStyle(.secondary)
                 Picker("Collection", selection: Binding(
                     get: { model.selection[item.id] ?? "" },
@@ -179,9 +178,8 @@ struct ReviewWindowView: View {
                     ForEach(model.collections, id: \.key) { Text($0.path).tag($0.key) }
                 }
                 .labelsHidden()
-                .controlSize(.small)
                 .focused($focusedItem, equals: item.id)
-                .frame(maxWidth: 340, alignment: .leading)
+                .frame(maxWidth: 380, alignment: .leading)
                 Spacer(minLength: 0)
                 doiView(item.doi)
             }
