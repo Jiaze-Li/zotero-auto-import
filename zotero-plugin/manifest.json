@@ -1,0 +1,14 @@
+{
+  "manifest_version": 2,
+  "name": "Zotero Local Auto-Import",
+  "version": "1.0.3",
+  "description": "Minimal localhost-only endpoint that imports a verified PDF directly into a target Zotero collection and runs automatic metadata recognition.",
+  "applications": {
+    "zotero": {
+      "id": "zotero-local-auto-import@jiaze.local",
+      "update_url": "https://example.invalid/zotero-local-auto-import/updates.json",
+      "strict_min_version": "6.999",
+      "strict_max_version": "9999"
+    }
+  }
+}
