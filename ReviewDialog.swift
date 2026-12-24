@@ -127,7 +127,7 @@ struct ReviewWindowView: View {
             Text("Review Zotero Paper Imports")
                 .font(.headline)
             Text("\(model.items.count) paper\(isSingle ? "" : "s") · \(model.modeLabel)")
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16)
@@ -149,7 +149,8 @@ struct ReviewWindowView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 12) {
                 Text(item.title)
-                    .fontWeight(.medium)
+                    .font(.title3)
+                    .fontWeight(.semibold)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                     .help("\(item.title)\n\(item.filename)")
@@ -162,9 +163,8 @@ struct ReviewWindowView: View {
 
             if !item.reason.isEmpty {
                 Text(item.reason)
-                    .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -198,17 +198,17 @@ struct ReviewWindowView: View {
                     Image(systemName: "arrow.up.right")
                 }
             }
-            .font(.caption)
+            .font(.callout)
             .help(url.absoluteString)
         } else {
-            Text(doi).font(.caption).foregroundStyle(.secondary)
+            Text(doi).font(.callout).foregroundStyle(.secondary)
         }
     }
 
     private var footerView: some View {
         HStack {
             Text("Originals move to Trash after import.")
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
             Button(isSingle ? "Ignore" : "Ignore All") {
