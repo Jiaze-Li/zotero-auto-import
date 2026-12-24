@@ -7,8 +7,8 @@
 1. 扫描 `~/Downloads/*.pdf`，从前两页文本和 PDF 元数据里找已发表的 DOI；找不到就跳过。
 2. 从 `~/Zotero/zotero.sqlite` 的临时副本读取 Zotero 文件夹树（不锁库）。
 3. 调用本地 CLI agent（按顺序自动检测 `claude` / `codex` / `gemini` / `ollama`）选择目标文件夹。AI 只做这一步。
-4. 弹出审核窗口，可逐篇 Ignore，或 Accept All / Ignore All。
-5. 接受的论文通过本地 Zotero 插件直接导入目标文件夹，并由 Zotero 自动识别元数据；确认入库后，原 PDF 移到废纸篓。
+4. 弹出审核窗口，可改选目标文件夹、逐篇 Ignore，或 Import All / Ignore All。
+5. 确认导入的论文通过本地 Zotero 插件直接导入目标文件夹，并由 Zotero 自动识别元数据；确认入库后，原 PDF 移到废纸篓。
 
 插件不可用时，退回 `open -a Zotero` 导入，此时不会自动归类，只在通知里给出建议文件夹。
 
