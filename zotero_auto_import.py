@@ -373,7 +373,10 @@ def cleanup_pdf(pdf_path: Path, permanent_delete: bool, archive_dir: Path | None
     return "moved to Trash"
 
 
-def run_review_dialog(items: list[dict[str, str]], mode_label: str) -> tuple[set[str], set[str]]:
+def run_review_dialog(
+    items: list[dict[str, str]], collections: list[dict[str, str]], mode_label: str
+) -> tuple[set[str], set[str], dict[str, str]]:
+    """Return accepted ids, ignored ids and the collection key chosen for each accepted id."""
     if not REVIEW_BINARY.exists():
         log("Review dialog binary not found; falling back to osascript confirm.")
         lines = "\n".join(f"• {it['title']} → {it['collectionPath']} ({it['doi']})" for it in items)
@@ -385,19 +388,30 @@ def run_review_dialog(items: list[dict[str, str]], mode_label: str) -> tuple[set
         res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, check=False)
         all_ids = {it["id"] for it in items}
         if res.returncode == 0 and "Accept All" in res.stdout:
-            return all_ids, set()
-        return set(), all_ids
+            return all_ids, set(), {}
+        return set(), all_ids, {}
 
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False, encoding="utf-8") as tmp:
-        json.dump({"items": items, "modeLabel": mode_label}, tmp)
+        json.dump(
+            {
+                "items": items,
+                "collections": [{"key": c["key"], "path": c["path"]} for c in collections],
+                "modeLabel": mode_label,
+            },
+            tmp,
+        )
         tmp_path = tmp.name
 
     try:
         res = subprocess.run([str(REVIEW_BINARY), tmp_path], capture_output=True, text=True, check=False)
         if res.returncode != 0 or not res.stdout.strip():
-            return set(), set()
+            return set(), set(), {}
         parsed = json.loads(res.stdout.strip())
-        return set(parsed.get("acceptedIds", [])), set(parsed.get("ignoredIds", []))
+        return (
+            set(parsed.get("acceptedIds", [])),
+            set(parsed.get("ignoredIds", [])),
+            dict(parsed.get("collectionKeys", {})),
+        )
     finally:
         try:
             os.unlink(tmp_path)
@@ -486,7 +500,13 @@ def main() -> int:
             {k: p[k] for k in ("id", "filename", "title", "doi", "collectionKey", "collectionPath", "reason")}
             for p in proposals
         ]
-        accepted_ids, newly_ignored = run_review_dialog(review_items, f"Classified by {agent}")
+        accepted_ids, newly_ignored, chosen = run_review_dialog(review_items, collections, f"Classified by {agent}")
+        paths = {c["key"]: c["path"] for c in collections}
+        for p in proposals:
+            key = chosen.get(p["id"], p["collectionKey"])
+            if key != p["collectionKey"]:
+                p["collectionKey"], p["collectionPath"] = key, paths.get(key, "My Library")
+                log(f"Collection changed in review: {p['filename']} -> [{p['collectionPath']}]")
 
     if newly_ignored:
         ignored_hashes.update(newly_ignored)

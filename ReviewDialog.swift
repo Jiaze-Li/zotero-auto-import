@@ -12,18 +12,27 @@ struct ReviewItem: Identifiable, Codable {
     let reason: String
 }
 
+struct CollectionOption: Codable {
+    let key: String         // "" is My Library
+    let path: String
+}
+
 struct ReviewPayload: Codable {
     let items: [ReviewItem]
+    let collections: [CollectionOption]
     let modeLabel: String
 }
 
 struct ReviewResult: Codable {
     let acceptedIds: [String]
     let ignoredIds: [String]
+    let collectionKeys: [String: String]   // accepted item id -> chosen collection key
 }
 
 final class ReviewModel: ObservableObject {
     @Published var items: [ReviewItem]
+    @Published var selection: [String: String] = [:]
+    let collections: [CollectionOption]
     let modeLabel: String
     var ignoredIds: [String] = []
     private var finished = false
@@ -31,6 +40,11 @@ final class ReviewModel: ObservableObject {
     init(payload: ReviewPayload) {
         self.items = payload.items
         self.modeLabel = payload.modeLabel
+        self.collections = [CollectionOption(key: "", path: "My Library")] + payload.collections
+        let known = Set(collections.map { $0.key })
+        for item in payload.items {
+            selection[item.id] = known.contains(item.collectionKey) ? item.collectionKey : ""
+        }
     }
 
     func ignoreItem(id: String) {
@@ -55,7 +69,11 @@ final class ReviewModel: ObservableObject {
     private func finish(acceptedIds: [String]) {
         guard !finished else { return }
         finished = true
-        let result = ReviewResult(acceptedIds: acceptedIds, ignoredIds: ignoredIds)
+        let result = ReviewResult(
+            acceptedIds: acceptedIds,
+            ignoredIds: ignoredIds,
+            collectionKeys: selection.filter { acceptedIds.contains($0.key) }
+        )
         if let data = try? JSONEncoder().encode(result),
            let out = String(data: data, encoding: .utf8) {
             print(out)
@@ -65,67 +83,140 @@ final class ReviewModel: ObservableObject {
     }
 }
 
+private struct ListHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 struct ReviewWindowView: View {
     @ObservedObject var model: ReviewModel
+    @FocusState private var focusedItem: String?
+    @State private var listHeight: CGFloat = 0
+    private let maxListHeight: CGFloat = 420
+
+    private var isSingle: Bool { model.items.count == 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             headerView
             Divider()
             ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(model.items) { item in
-                        HStack(alignment: .top, spacing: 8) {
-                            ReviewItemRow(item: item)
-                            Button("Ignore") {
-                                model.ignoreItem(id: item.id)
-                            }
-                            .font(.caption)
-                            .padding(.top, 8)
-                            .padding(.trailing, 14)
-                        }
-                        Divider()
-                            .padding(.leading, 40)
-                    }
-                }
+                listView
+                    .background(GeometryReader { geo in
+                        Color.clear.preference(key: ListHeightKey.self, value: geo.size.height)
+                    })
             }
-            .frame(minHeight: 120, maxHeight: 380)
+            .frame(height: min(listHeight, maxListHeight))
+            .onPreferenceChange(ListHeightKey.self) { listHeight = $0 }
             Divider()
             footerView
         }
-        .frame(minWidth: 580, minHeight: 280)
+        .frame(width: 620)
+        .fixedSize()
+        // Keep initial keyboard focus off the Ignore buttons: ignoring is remembered.
+        // defaultFocus is not honored here, so set it once the window is up.
+        .onAppear {
+            DispatchQueue.main.async { focusedItem = model.items.first?.id }
+        }
     }
 
     private var headerView: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             Text("Review Zotero Paper Imports")
                 .font(.headline)
-            HStack(spacing: 6) {
-                Text("\(model.items.count) published paper(s) ready")
-                    .foregroundStyle(.secondary)
-                Text("·")
-                    .foregroundStyle(.secondary)
-                Text(model.modeLabel)
-                    .foregroundStyle(.secondary)
-            }
-            .font(.caption)
+            Text("\(model.items.count) paper\(isSingle ? "" : "s") · \(model.modeLabel)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }
 
+    private var listView: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(model.items) { item in
+                if item.id != model.items.first?.id {
+                    Divider().padding(.leading, 16)
+                }
+                rowView(item)
+            }
+        }
+    }
+
+    private func rowView(_ item: ReviewItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 12) {
+                Text(item.title)
+                    .fontWeight(.medium)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help("\(item.title)\n\(item.filename)")
+                Spacer(minLength: 0)
+                if !isSingle {
+                    Button("Ignore") { model.ignoreItem(id: item.id) }
+                        .controlSize(.small)
+                }
+            }
+
+            if !item.reason.isEmpty {
+                Text(item.reason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: "folder")
+                    .foregroundStyle(.secondary)
+                Picker("Collection", selection: Binding(
+                    get: { model.selection[item.id] ?? "" },
+                    set: { model.selection[item.id] = $0 }
+                )) {
+                    ForEach(model.collections, id: \.key) { Text($0.path).tag($0.key) }
+                }
+                .labelsHidden()
+                .focused($focusedItem, equals: item.id)
+                .frame(maxWidth: 380, alignment: .leading)
+                Spacer(minLength: 0)
+                doiView(item.doi)
+            }
+            .padding(.top, 2)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private func doiView(_ doi: String) -> some View {
+        if let url = URL(string: "https://doi.org/\(doi)") {
+            Link(destination: url) {
+                HStack(spacing: 3) {
+                    Text(doi).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: "arrow.up.right")
+                }
+            }
+            .font(.caption)
+            .help(url.absoluteString)
+        } else {
+            Text(doi).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
     private var footerView: some View {
         HStack {
-            Text("Originals will be moved to Trash after import.")
+            Text("Originals move to Trash after import.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
-            Button("Ignore All") {
+            Button(isSingle ? "Ignore" : "Ignore All") {
                 model.ignoreAll()
             }
             .keyboardShortcut(.cancelAction)
 
-            Button("Accept All") {
+            Button(isSingle ? "Import" : "Import All") {
                 model.acceptAll()
             }
             .buttonStyle(.borderedProminent)
@@ -133,56 +224,6 @@ struct ReviewWindowView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-    }
-}
-
-struct ReviewItemRow: View {
-    let item: ReviewItem
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "plus.circle.fill")
-                .foregroundStyle(.green)
-                .frame(width: 16)
-                .font(.system(size: 13, weight: .semibold))
-                .padding(.top, 3)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 8) {
-                    Text(item.title)
-                        .font(.body)
-                        .fontWeight(.medium)
-                        .lineLimit(1)
-                    Text("DOI Verified")
-                        .font(.caption2)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-                        .foregroundStyle(.green)
-                }
-
-                HStack(spacing: 6) {
-                    Text("DOI: \(item.doi)")
-                        .foregroundStyle(.secondary)
-                    Text("·")
-                        .foregroundStyle(.secondary)
-                    Text("Collection: \(item.collectionPath)")
-                        .foregroundStyle(.secondary)
-                }
-                .font(.caption)
-
-                if !item.reason.isEmpty {
-                    Text(item.reason)
-                        .font(.caption)
-                        .foregroundStyle(.primary.opacity(0.82))
-                        .lineLimit(2)
-                }
-            }
-
-            Spacer(minLength: 8)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
     }
 }
 
@@ -195,16 +236,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let rootView = ReviewWindowView(model: model)
-        let hosting = NSHostingView(rootView: rootView)
-        let win = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 320),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
+        // The hosting controller keeps the window sized to its content.
+        let hosting = NSHostingController(rootView: ReviewWindowView(model: model))
+        hosting.sizingOptions = .preferredContentSize
+        let win = NSWindow(contentViewController: hosting)
+        win.styleMask = [.titled, .closable]
         win.title = "Zotero Auto-Import"
-        win.contentView = hosting
+        win.layoutIfNeeded()
         win.center()
         win.level = .floating
         win.delegate = self
