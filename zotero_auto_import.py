@@ -436,14 +436,14 @@ def run_review_dialog(
             if res.returncode != 0:
                 raise ValueError(f"exit code {res.returncode}")
             parsed = json.loads(res.stdout)
-        except ValueError as exc:
-            report_dialog_failure(str(exc))
+            return (
+                set(parsed["acceptedIds"]),
+                set(parsed["ignoredIds"]),
+                dict(parsed.get("collectionKeys", {})),
+            )
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            report_dialog_failure(f"{type(exc).__name__}: {exc}")
             return set(), set(), {}
-        return (
-            set(parsed.get("acceptedIds", [])),
-            set(parsed.get("ignoredIds", [])),
-            dict(parsed.get("collectionKeys", {})),
-        )
     finally:
         try:
             os.unlink(tmp_path)
