@@ -22,6 +22,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
@@ -47,6 +48,7 @@ OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.1")
 STATE_DIR = Path.home() / ".local" / "state"
 SEEN_FILE = STATE_DIR / "zotero_auto_import_seen.json"
 IGNORED_FILE = STATE_DIR / "zotero_auto_import_ignored.json"
+DIALOG_FAILED_FILE = STATE_DIR / "zotero_auto_import_dialog_failed"
 TOKEN_FILE = STATE_DIR / "zotero_auto_import_token"
 LOG_FILE = STATE_DIR / "zotero_auto_import.log"
 
@@ -373,6 +375,30 @@ def cleanup_pdf(pdf_path: Path, permanent_delete: bool, archive_dir: Path | None
     return "moved to Trash"
 
 
+def review_binary_version() -> str:
+    try:
+        return str(REVIEW_BINARY.stat().st_mtime_ns)
+    except OSError:
+        return ""
+
+
+def review_dialog_is_broken() -> bool:
+    """True if the installed dialog already failed; rebuilding it clears this."""
+    try:
+        return DIALOG_FAILED_FILE.read_text(encoding="utf-8") == review_binary_version() != ""
+    except OSError:
+        return False
+
+
+def report_dialog_failure(detail: str) -> None:
+    log(f"ERROR: Review dialog failed ({detail}); paused until it is rebuilt.")
+    try:
+        DIALOG_FAILED_FILE.write_text(review_binary_version(), encoding="utf-8")
+    except OSError:
+        pass
+    notify("Zotero 审核窗口打不开", "已暂停自动导入，原文件未动", "重新运行 install_background_check.sh 后恢复。")
+
+
 def run_review_dialog(
     items: list[dict[str, str]], collections: list[dict[str, str]], mode_label: str
 ) -> tuple[set[str], set[str], dict[str, str]]:
@@ -404,14 +430,20 @@ def run_review_dialog(
 
     try:
         res = subprocess.run([str(REVIEW_BINARY), tmp_path], capture_output=True, text=True, check=False)
-        if res.returncode != 0 or not res.stdout.strip():
+        if res.returncode in (-signal.SIGTERM, -signal.SIGKILL):  # e.g. logging out
             return set(), set(), {}
-        parsed = json.loads(res.stdout.strip())
-        return (
-            set(parsed.get("acceptedIds", [])),
-            set(parsed.get("ignoredIds", [])),
-            dict(parsed.get("collectionKeys", {})),
-        )
+        try:
+            if res.returncode != 0:
+                raise ValueError(f"exit code {res.returncode}")
+            parsed = json.loads(res.stdout)
+            return (
+                set(parsed["acceptedIds"]),
+                set(parsed["ignoredIds"]),
+                dict(parsed.get("collectionKeys", {})),
+            )
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            report_dialog_failure(f"{type(exc).__name__}: {exc}")
+            return set(), set(), {}
     finally:
         try:
             os.unlink(tmp_path)
@@ -453,6 +485,10 @@ def main() -> int:
 
     if not candidates:
         return 0
+
+    if not (args.dry_run or args.no_review) and review_dialog_is_broken():
+        print("Review dialog failed earlier; run install_background_check.sh to rebuild it.")
+        return 1
 
     agent = detect_cli_agent(args.agent)
     if not agent:
