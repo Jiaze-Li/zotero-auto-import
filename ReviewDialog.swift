@@ -116,8 +116,8 @@ struct ReviewWindowView: View {
         .frame(width: 620)
         .fixedSize()
         // Keep initial keyboard focus off the Ignore buttons: ignoring is remembered.
-        // defaultFocus is not honored here, so set it once the window is up.
-        .onAppear {
+        // The window opens without keyboard focus, so set this when the user clicks into it.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             DispatchQueue.main.async { focusedItem = model.items.first?.id }
         }
     }
@@ -246,10 +246,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         win.center()
         win.level = .floating
         win.delegate = self
-        win.makeKeyAndOrderFront(nil)
         self.window = win
+        // Show on top without activating: keys typed in another app must not import or ignore papers.
         NSApp.setActivationPolicy(.accessory)
-        NSApp.activate(ignoringOtherApps: true)
+        win.orderFrontRegardless()
     }
 
     func windowWillClose(_ notification: Notification) {
